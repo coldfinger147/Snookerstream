@@ -147,6 +147,8 @@ Ab dem Zweig `vorschlaege` kann SnookerCloud Version und Zustand jedes Pi anzeig
    ```
 3. `pm2 restart app`, oder bei systemd `sudo systemctl restart gsa-stream`.
 
+Vor dem Update zeigt SnookerCloud, was auf dem gewählten Zweig neu ist (die Commits seit dem installierten Stand, nach „Nach Updates suchen“ aktuell). Während des Updates erscheinen die Schritte mit Fortschrittsbalken (Prüfen, Laden, Wechseln, Pakete, Neustart), danach die Liste der eingespielten Änderungen.
+
 Sicherheit:
 - Ohne Schlüssel ist die Verwaltung aus.
 - Erlaubt ist nur der Wechsel auf die Zweige `main` und `vorschlaege` (änderbar mit `"updateZweige"`), keine beliebigen Befehle.
