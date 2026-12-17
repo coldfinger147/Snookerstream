@@ -47,7 +47,43 @@ function temperatur() {
     }
 }
 
-let updateSeit = 0;
+const MAX_UPDATE_MS = 30 * 60_000;
+
+// Commits als kurze Liste fürs Changelog (ohne Merge-Commits, neueste zuerst)
+async function commits(bereich, max = 30) {
+    const out = await git(["log", "--no-merges", `-n${max}`, "--format=%h%x1f%s%x1f%cI", bereich]);
+    return out
+        ? out.split("\n").map((z) => {
+              const [commit, text, datum] = z.split("\x1f");
+              return { commit, text, datum };
+          })
+        : [];
+}
+
+// Stand des Updates aus dem Protokoll: gilt auch nach dem Neustart der Software mitten im Update
+function updateStand() {
+    const protokoll = lesen(LOG, 200_000);
+    const exitCode = lesen(EXIT).trim();
+    const start = /gestartet: (\S+)/.exec(protokoll);
+    const gestartet = start ? Date.parse(start[1]) : NaN;
+    const laeuft = !exitCode && Number.isFinite(gestartet) && Date.now() - gestartet < MAX_UPDATE_MS;
+    const schritte = [...protokoll.matchAll(/^▶ Schritt (\d+)\/(\d+): (.*)$/gm)];
+    const letzter = schritte[schritte.length - 1];
+    const zeilen = protokoll.split("\n").map((z) => z.trim()).filter(Boolean);
+    return {
+        laeuft,
+        exitCode,
+        gestartet: Number.isFinite(gestartet) ? new Date(gestartet).toISOString() : null,
+        ziel: /Update auf „([^“]+)“/.exec(protokoll)?.[1] || null,
+        vorher: /^Bisheriger Stand: ([0-9a-f]{7,40})/m.exec(protokoll)?.[1] || null,
+        schritt: letzter ? Number(letzter[1]) : 0,
+        schritte: letzter ? Number(letzter[2]) : 5,
+        schrittText: letzter ? letzter[3] : null,
+        letzteZeile: zeilen[zeilen.length - 1] || null,
+        protokoll: protokoll.slice(-3000),
+    };
+}
+
 let paketVersion = "";
 try {
     paketVersion = JSON.parse(fs.readFileSync(path.join(config.rootDir, "package.json"), "utf8")).version || "";
@@ -74,8 +110,12 @@ export default function verwaltung(app, istStreamAktiv) {
             git(["log", "-1", "--format=%cI"]),
             zweig ? git(["rev-list", "--count", `HEAD..origin/${zweig}`]) : Promise.resolve(""),
         ]);
-        const exitCode = lesen(EXIT).trim();
-        const laeuftUpdate = updateSeit > 0 && !exitCode && Date.now() - updateSeit < 20 * 60_000;
+        const u = updateStand();
+        // Changelog: was auf jedem erlaubten Zweig neu ist gegenüber dem installierten Stand
+        const neuerungen = {};
+        for (const z of ZWEIGE) neuerungen[z] = await commits(`HEAD..origin/${z}`);
+        // Nach einem erfolgreichen Update: was dabei hinzugekommen ist
+        const eingespielt = u.exitCode === "0" && u.vorher ? await commits(`${u.vorher}..HEAD`) : [];
         res.json({
             software: "gsa-stream",
             version: paketVersion,
@@ -93,10 +133,18 @@ export default function verwaltung(app, istStreamAktiv) {
             ramGesamtMb: Math.round(os.totalmem() / 1048576),
             laufzeitSek: Math.round(process.uptime()),
             hostname: os.hostname(),
+            neuerungen,
             update: {
-                laeuft: laeuftUpdate,
-                ergebnis: exitCode === "" ? null : exitCode === "0" ? "ok" : "fehler",
-                protokoll: lesen(LOG, 3000),
+                laeuft: u.laeuft,
+                ergebnis: u.exitCode === "" ? null : u.exitCode === "0" ? "ok" : "fehler",
+                gestartet: u.gestartet,
+                ziel: u.ziel,
+                schritt: u.schritt,
+                schritte: u.schritte,
+                schrittText: u.schrittText,
+                letzteZeile: u.letzteZeile,
+                eingespielt,
+                protokoll: u.protokoll,
             },
         });
     });
@@ -106,18 +154,23 @@ export default function verwaltung(app, istStreamAktiv) {
         const ziel = String(req.body?.zweig || "");
         if (!ZWEIGE.includes(ziel)) return res.status(400).json({ error: `Nur diese Zweige sind erlaubt: ${ZWEIGE.join(", ")}` });
         if (istStreamAktiv()) return res.status(409).json({ error: "Gerade läuft ein Stream. Update erst danach." });
-        if (updateSeit && !lesen(EXIT).trim() && Date.now() - updateSeit < 20 * 60_000) return res.status(409).json({ error: "Ein Update läuft bereits." });
+        if (updateStand().laeuft) return res.status(409).json({ error: "Ein Update läuft bereits." });
         try {
             fs.mkdirSync(path.dirname(LOG), { recursive: true });
             fs.rmSync(EXIT, { force: true });
             fs.writeFileSync(LOG, `Update auf „${ziel}“ gestartet: ${new Date().toISOString()}\n`);
         } catch {}
-        updateSeit = Date.now();
         logger.info(`VERWALTUNG: Update auf ${ziel}`);
         // Doppelt abgekoppelt (setsid + Hintergrund), damit der Neustart durch pm2/systemd das Skript nicht mit beendet
         const befehl = `cd "${config.rootDir}" && UPDATE_AUTOMATISCH=1 bash ./update.sh "$1" >> "${LOG}" 2>&1; echo $? > "${EXIT}"`;
         const kind = spawn("setsid", ["bash", "-c", `nohup bash -c '${befehl.replace(/'/g, `'\\''`)}' _ "${ziel}" >/dev/null 2>&1 &`], { detached: true, stdio: "ignore" });
-        kind.on("error", (e) => logger.error("VERWALTUNG: Update ließ sich nicht starten", e));
+        kind.on("error", (e) => {
+            logger.error("VERWALTUNG: Update ließ sich nicht starten", e);
+            try {
+                fs.appendFileSync(LOG, `Update ließ sich nicht starten: ${e.message}\n`);
+                fs.writeFileSync(EXIT, "1\n");
+            } catch {}
+        });
         kind.unref();
         res.json({ ok: true, message: `Update auf „${ziel}“ läuft. Die Software startet danach neu.` });
     });
