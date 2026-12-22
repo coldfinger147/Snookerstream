@@ -138,14 +138,25 @@ Ohne `logoPath` läuft alles wie bisher. Danach den Dienst neu starten, z. B. mi
 
 ## Verwaltung aus SnookerCloud (Updates per Knopf)
 
-Ab dem Zweig `vorschlaege` kann SnookerCloud Version und Zustand jedes Pi anzeigen (Zweig, Stand, CPU-Temperatur, Last, ob gerade gestreamt wird) und Updates starten. Einrichtung je Pi, einmalig:
+SnookerCloud kann Version und Zustand jedes Pi anzeigen (Zweig, Stand, CPU-Temperatur, Last, ob gerade gestreamt wird), Updates starten und die `config.json` einrichten. Verbinden je Pi, einmalig und ohne PowerShell:
 
-1. In SnookerCloud unter *Turniere → Tische & TV → Livestream an den Tischen → Stream-Pis verwalten* beim Tisch auf **Schlüssel erzeugen** tippen und den Schlüssel kopieren.
-2. Auf dem Pi in `config.json` eintragen:
-   ```json
-   "verwaltungSchluessel": "der-kopierte-schluessel",
-   ```
-3. `pm2 restart app`, oder bei systemd `sudo systemctl restart gsa-stream`.
+1. In SnookerCloud unter *Turniere → Tische & TV → Livestream an den Tischen* die Adresse des Pi beim Tisch eintragen (z. B. `http://192.168.178.103:3555`).
+2. Unter *Stream-Pis verwalten* beim Tisch auf **Koppeln** tippen. SnookerCloud schickt dem Pi einen neuen Schlüssel, der Pi speichert ihn selbst in seiner `config.json`.
+
+Koppeln klappt nur, solange auf dem Pi noch kein Schlüssel steht, und nur aus dem eigenen Netz. Danach gilt nur dieser Schlüssel; einen neuen gibt es nur mit dem alten. Wer das erste Koppeln ganz abschalten will, trägt `"koppelnAus": true` in die `config.json` ein.
+
+Alter Weg (geht weiter): **Schlüssel erzeugen**, den Schlüssel als `"verwaltungSchluessel": "…",` in die `config.json` eintragen und `pm2 restart app` bzw. `sudo systemctl restart gsa-stream`.
+
+### Einstellungen aus SnookerCloud
+
+Nach dem Koppeln öffnet **Einstellungen** beim Tisch ein Formular für die `config.json`:
+
+- Tischnummer und Overlay-Link (`liveScoreUrl`, mit Knopf für den passenden SnookerCloud-Link)
+- Logos (Ecke oder aus, Höhe, Rand) und Tischschild (an/aus, eigener Text)
+- Breite der Score-Leiste, Auflösung (1080p/1440p), Bitrate, Bilder pro Sekunde, Bildfilter (Neutral, Natürlich, Snooker, Maximale Schärfe)
+- Kamera-Adresse und Kamera-Passwort (das Passwort wird nie angezeigt, nur neu gesetzt)
+
+Beim Speichern legt der Pi eine Sicherung `config.json.bak` an und startet die Software neu (unter pm2 oder systemd von selbst). Solange ein Stream läuft, lassen sich die Einstellungen nicht ändern.
 
 Vor dem Update zeigt SnookerCloud, was auf dem gewählten Zweig neu ist (die Commits seit dem installierten Stand, nach „Nach Updates suchen“ aktuell). Während des Updates erscheinen die Schritte mit Fortschrittsbalken (Prüfen, Laden, Wechseln, Pakete, Neustart), danach die Liste der eingespielten Änderungen.
 

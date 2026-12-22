@@ -21,8 +21,10 @@ Diese Software streamt die Kamera eines Tisches zu YouTube und blendet die Punkt
 ```bash
 cd ~/Stream
 npm ci
-cp config.example.json config.json   # Tisch, Kamera-Passwort, Overlay-Link eintragen
+cp config.example.json config.json
 ```
+
+Tisch, Kamera-Passwort, Overlay-Link usw. lassen sich danach in SnookerCloud einstellen: beim Tisch **Koppeln**, dann **Einstellungen** (siehe `ANLEITUNG-TEST.md`, Abschnitt „Verwaltung aus SnookerCloud“).
 
 `client_secret.json` (Google-Cloud-Projekt mit YouTube Data API), `token.json` (entsteht bei der ersten Google-Anmeldung) und `config.json` liegen nur auf dem Pi und gehören **nicht** ins Repository. Die `.gitignore` schließt sie aus.
 

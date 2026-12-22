@@ -9,6 +9,7 @@ import os from "os";
 import path from "path";
 import config from "../config.js";
 import logger from "../utils/logger.js";
+import * as einrichtung from "./Einrichtung.js";
 
 const ZWEIGE = Array.isArray(config.updateZweige) && config.updateZweige.length ? config.updateZweige : ["main", "vorschlaege"];
 const LOG = path.join(config.rootDir, "logs", "update.log");
@@ -119,6 +120,8 @@ export default function verwaltung(app, istStreamAktiv) {
         res.json({
             software: "gsa-stream",
             version: paketVersion,
+            // Diese Software lässt sich aus SnookerCloud einrichten (/verwaltung/einstellungen)
+            einrichtung: true,
             zweig: zweig || null,
             commit: commit || null,
             commitText: text || null,
@@ -173,5 +176,68 @@ export default function verwaltung(app, istStreamAktiv) {
         });
         kind.unref();
         res.json({ ok: true, message: `Update auf „${ziel}“ läuft. Die Software startet danach neu.` });
+    });
+
+    // Erstes Koppeln aus SnookerCloud: Solange auf dem Pi noch kein Schlüssel steht, darf SnookerCloud
+    // aus dem Vereinsnetz einmal einen setzen. Danach gilt nur noch dieser (neuer Schlüssel nur mit dem alten).
+    app.post("/verwaltung/koppeln", (req, res) => {
+        const neu = String(req.body?.schluessel || "");
+        if (neu.length < 24 || neu.length > 200 || !/^[A-Za-z0-9_-]+$/.test(neu)) return res.status(400).json({ error: "Ungültiger Schlüssel." });
+        const vorhanden = String(config.verwaltungSchluessel || "").length >= 16;
+        if (vorhanden) {
+            // Schlüssel wechseln geht nur mit dem bisherigen
+            if (!pruefen(req, res)) return;
+        } else {
+            if (config.koppelnAus === true) return res.status(403).json({ error: "Koppeln ist auf diesem Pi abgeschaltet (koppelnAus in config.json)." });
+            const ip = req.socket?.remoteAddress || "";
+            if (!einrichtung.privateAdresse(ip)) return res.status(403).json({ error: "Koppeln nur aus dem eigenen Netz." });
+        }
+        try {
+            const roh = einrichtung.rohLesen(config.rootDir);
+            roh.verwaltungSchluessel = neu;
+            einrichtung.speichern(config.rootDir, roh);
+        } catch (e) {
+            logger.error("VERWALTUNG: Koppeln, config.json nicht geschrieben", e);
+            return res.status(500).json({ error: "config.json ließ sich nicht schreiben." });
+        }
+        config.verwaltungSchluessel = neu;
+        logger.info(`VERWALTUNG: mit SnookerCloud gekoppelt (${req.socket?.remoteAddress || "?"})`);
+        res.json({ ok: true });
+    });
+
+    // Einstellungen (Overlay-Link, Tisch, Logos, Qualität, Kamera …) lesen und ändern
+    app.get("/verwaltung/einstellungen", (req, res) => {
+        if (!pruefen(req, res)) return;
+        try {
+            res.json({ einstellungen: einrichtung.lesen(einrichtung.rohLesen(config.rootDir)), streamLaeuft: !!istStreamAktiv(), neustartMoeglich: einrichtung.neustartMoeglich() });
+        } catch (e) {
+            res.status(500).json({ error: "config.json ließ sich nicht lesen." });
+        }
+    });
+
+    app.put("/verwaltung/einstellungen", (req, res) => {
+        if (!pruefen(req, res)) return;
+        if (istStreamAktiv()) return res.status(409).json({ error: "Gerade läuft ein Stream. Einstellungen erst danach ändern." });
+        if (updateStand().laeuft) return res.status(409).json({ error: "Gerade läuft ein Update." });
+        let neu;
+        try {
+            const alt = einrichtung.rohLesen(config.rootDir);
+            neu = einrichtung.anwenden(alt, req.body?.einstellungen);
+            einrichtung.speichern(config.rootDir, neu);
+        } catch (e) {
+            if (e instanceof einrichtung.EinrichtungsFehler) return res.status(400).json({ error: e.message });
+            logger.error("VERWALTUNG: Einstellungen nicht gespeichert", e);
+            return res.status(500).json({ error: "config.json ließ sich nicht schreiben." });
+        }
+        const neustart = einrichtung.neustartMoeglich();
+        logger.info(`VERWALTUNG: Einstellungen geändert${neustart ? ", Neustart" : ""}`);
+        res.json({
+            ok: true,
+            einstellungen: einrichtung.lesen(neu),
+            neustart,
+            message: neustart ? "Gespeichert. Die Stream-Software startet neu (etwa 10 Sekunden)." : "Gespeichert. Bitte die Stream-Software neu starten (im Zweifel den Pi aus- und wieder einschalten).",
+        });
+        // pm2 bzw. systemd starten die Software gleich wieder, dann gilt die neue config.json
+        if (neustart) setTimeout(() => process.exit(0), 800);
     });
 }
