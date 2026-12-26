@@ -3,6 +3,12 @@ import config from "../config.js";
 import logger from "../utils/logger.js";
 import sleep from "../utils/sleep.js";
 
+// Schärfe beim Stream-Start: Die Kamera zoomt kurz daneben und dann wieder GENAU auf ihre Zoomstufe zurück.
+// Das löst den Autofokus aus, ohne den Zoom zu verstellen. (Früher: 800 ms raus, 800 ms rein. Das landete
+// nicht sicher auf derselben Stufe und hat so auf Dauer den Zoom verschoben, auch für die Kamera-Box.)
+// Optional: "cameraZoom" in config.json = feste Zoomstufe, die beim Start angefahren wird.
+const AUSSCHLAG = 3;
+
 class CameraManager {
     async getToken() {
         const url =
@@ -54,51 +60,71 @@ class CameraManager {
         }
     }
 
-    async ptz(token, op, speed = 40) {
-        if (!token) {
-            return false;
-        }
-
+    /** Ein Befehl an die Kamera; liefert die ganze Antwort oder null bei Fehler. */
+    async befehl(token, cmd, param, action = 0) {
         const url =
             `http://${config.cameraIp}` +
-            `/cgi-bin/api.cgi?cmd=PtzCtrl&token=${token}`;
-
-        const payload = [
-            {
-                cmd: "PtzCtrl",
-                action: 0,
-                param: {
-                    channel: 0,
-                    op,
-                    speed
-                }
-            }
-        ];
+            `/cgi-bin/api.cgi?cmd=${cmd}&token=${token}`;
 
         try {
             const response = await fetch(url, {
                 method: "POST",
-                headers: {
-                    "Content-Type":
-                        "application/json"
-                },
-                body: JSON.stringify(payload)
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify([{ cmd, action, param }])
             });
 
-            await response.json();
+            const antwort = (await response.json())?.[0];
 
-            logger.info(
-                `PTZ command executed: ${op}`
-            );
+            if (antwort?.code !== 0) {
+                logger.warn(`Camera ${cmd} rejected: ${JSON.stringify(antwort?.error || antwort)}`);
+                return null;
+            }
 
-            return true;
+            return antwort;
         } catch (err) {
-            logger.error(
-                `PTZ ${op} failed: ${err.message}`
-            );
-
-            return false;
+            logger.error(`Camera ${cmd} failed: ${err.message}`);
+            return null;
         }
+    }
+
+    async zoomLesen(token) {
+        const a = await this.befehl(token, "GetZoomFocus", { channel: 0 }, 1);
+        const wert = a?.value?.ZoomFocus;
+
+        if (!wert) {
+            return null;
+        }
+
+        const bereich = a?.range?.ZoomFocus?.zoom?.pos || {};
+
+        return {
+            zoom: Number(wert.zoom?.pos ?? 0),
+            fokus: Number(wert.focus?.pos ?? 0),
+            min: Number(bereich.min ?? 0),
+            max: Number(bereich.max ?? 0)
+        };
+    }
+
+    async zoomSetzen(token, pos) {
+        return this.befehl(token, "StartZoomFocus", {
+            ZoomFocus: { channel: 0, op: "ZoomPos", pos }
+        });
+    }
+
+    /** Wartet, bis die Kamera die Zoomstufe erreicht hat (höchstens `maxMs`). */
+    async warten(token, ziel, maxMs = 10000) {
+        const ende = Date.now() + maxMs;
+
+        while (Date.now() < ende) {
+            await sleep(500);
+            const s = await this.zoomLesen(token);
+
+            if (s && Math.abs(s.zoom - ziel) <= 1) {
+                return s;
+            }
+        }
+
+        return null;
     }
 
     async resetFocus() {
@@ -109,35 +135,38 @@ class CameraManager {
             return false;
         }
 
-        logger.info(
-            "Starting camera focus reset"
-        );
+        const stand = await this.zoomLesen(token);
 
-        await this.ptz(
-            token,
-            "ZoomDec"
-        );
+        if (!stand || stand.max <= stand.min) {
+            logger.warn("Camera reports no zoom range, skipping focus reset");
+            return false;
+        }
 
-        await sleep(800);
+        const fest = Number.isInteger(config.cameraZoom) ? config.cameraZoom : null;
+        const ziel = Math.max(stand.min, Math.min(stand.max, fest ?? stand.zoom));
+        const daneben = ziel + AUSSCHLAG <= stand.max ? ziel + AUSSCHLAG : ziel - AUSSCHLAG;
 
-        await this.ptz(
-            token,
-            "Stop"
-        );
+        logger.info(`Starting camera focus reset (zoom ${stand.zoom} -> ${ziel})`);
 
-        await this.ptz(
-            token,
-            "ZoomInc"
-        );
+        // Hat die Kamera-Box den Fokus festgehalten (Autofokus aus), für das Scharfstellen kurz einschalten
+        const af = await this.befehl(token, "GetAutoFocus", { channel: 0 });
+        const afWarAus = af?.value?.AutoFocus?.disable === 1;
 
-        await sleep(800);
+        if (afWarAus) {
+            await this.befehl(token, "SetAutoFocus", { AutoFocus: { channel: 0, disable: 0 } });
+        }
 
-        await this.ptz(
-            token,
-            "Stop"
-        );
+        await this.zoomSetzen(token, daneben);
+        await this.warten(token, daneben);
+        await this.zoomSetzen(token, ziel);
+        await this.warten(token, ziel);
 
+        // Autofokus arbeitet nach dem Zoom noch ein paar Sekunden
         await sleep(4000);
+
+        if (afWarAus) {
+            await this.befehl(token, "SetAutoFocus", { AutoFocus: { channel: 0, disable: 1 } });
+        }
 
         logger.info(
             "Camera focus reset completed"

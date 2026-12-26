@@ -62,6 +62,10 @@ cd ~/Stream
 ./update.sh main          # zurück auf den freigegebenen Stand
 ```
 
+## Zoom und Schärfe beim Start
+
+Vor jedem Stream zoomt die Kamera kurz drei Stufen daneben und dann wieder genau auf ihre Zoomstufe zurück. Das löst den Autofokus aus, ohne den Zoom zu verstellen. Mit `"cameraZoom": 20` in `config.json` fährt der Stream stattdessen immer diese Stufe an (am besten dieselbe, die in der Kamera-Box gespeichert ist). Hat die Kamera-Box den Fokus festgehalten (Autofokus aus), schaltet der Stream den Autofokus nur für das Scharfstellen kurz ein und danach wieder aus.
+
 ## Bildqualität
 
 Beispiele aus der ursprünglichen Anleitung stehen in `README.original.md` (Filter „Natürlich“, „Snooker“, „Maximale Schärfe“ und Qualität 1080p, 2K, 4K).
