@@ -15,6 +15,7 @@ Diese Software streamt die Kamera eines Tisches zu YouTube und blendet die Punkt
 - **Overlay:** In `config.json` wird `liveScoreUrl` auf die Leiste von SnookerCloud gestellt: `https://snookercloud.com/stream?t=<TV-Schlüssel>&tisch=3&leiste=1`. Sie zeigt das Logo, den Match-Livescore oder beim Training die Übung mit den Ergebnissen. Den fertigen Link zeigt SnookerCloud unter *Turniere → Tische & TV → Livestream an den Tischen*.
 - **Start/Stopp:** SnookerCloud ruft `/start` und `/stop` auf, wie der Stream Manager der Kasse.
 - **YouTube-Titel:** SnookerCloud ist einmal mit dem YouTube-Konto verknüpft. Nach dem Start sucht es den neuen Livestream „Tisch X - German Snooker Academy“ und benennt ihn um, zum Beispiel in `13.11.2026 – Max Muster vs. Erika Beispiel – Tisch 3 – German Snooker Academy`.
+- **YouTube-Beschreibung:** Schickt SnookerCloud beim Start eine Beschreibung mit (`description`, als Abfrage oder JSON), landet sie in der Beschreibung des neuen Livestreams, zum Beispiel der Link zum „Unterstützen“-Knopf.
 
 ## Einrichten auf einem Pi
 

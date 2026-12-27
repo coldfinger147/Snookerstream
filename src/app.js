@@ -36,8 +36,9 @@ let letzterFehler = 0;
 
 watchdog.start();
 
-/** title: YouTube-Titel (von SnookerCloud), leer = „Tisch X - German Snooker Academy“. */
-async function start(title, von = "seite", tischName = null) {
+/** title: YouTube-Titel (von SnookerCloud), leer = „Tisch X - German Snooker Academy“.
+ *  beschreibung: Text für die YouTube-Beschreibung (von SnookerCloud, z. B. Link zum „Unterstützen“). */
+async function start(title, von = "seite", tischName = null, beschreibung = "") {
     if (running) return;
     running = true;
     gestartetVon = von;
@@ -52,7 +53,7 @@ async function start(title, von = "seite", tischName = null) {
 
         await camera.resetFocus();
 
-        streamInfo = await youtube.createStream(title);
+        streamInfo = await youtube.createStream(title, beschreibung);
 
         watchdog.start();
 
@@ -286,11 +287,12 @@ setInterval(load, 2000);
 });
 
 // Start dauert (YouTube, Chromium, Kamera) – sofort antworten, damit SnookerCloud und die Seite nicht warten.
-// Titel: ?title=… oder JSON {"title": "…"} (SnookerCloud schickt beides je nach Methode).
+// Titel: ?title=… oder JSON {"title": "…"} (SnookerCloud schickt beides je nach Methode), Beschreibung genauso.
 const startHandler = (req, res) => {
     const title = String(req.query.title || req.body?.title || "").trim();
+    const beschreibung = String(req.query.description || req.body?.description || "").trim();
     const lief = running;
-    start(title, title ? "snookercloud" : "seite").catch(err => logger.error("Start failed", err));
+    start(title, title ? "snookercloud" : "seite", null, beschreibung).catch(err => logger.error("Start failed", err));
     res.json({ ok: true, message: lief ? "Stream läuft bereits" : "Stream wird gestartet", title: title || null });
 };
 const stopHandler = (req, res) => {
