@@ -118,9 +118,12 @@ class YoutubeManager {
     }
 
     /** title: z. B. „13.11.2026 – Max Muster vs. Erika Beispiel – Tisch 3 – German Snooker Academy“ (von SnookerCloud). */
-    async createStream(title) {
+    /** description: optionaler Text für die YouTube-Beschreibung (z. B. Link zum „Unterstützen“ in SnookerCloud). */
+    async createStream(title, description = "") {
         const youtube = this.getYoutube();
         const name = String(title || "").trim().slice(0, 100) || `Tisch ${config.tableNum} - German Snooker Academy`;
+        // YouTube lehnt spitze Klammern ab und erlaubt höchstens 5000 Zeichen
+        const beschreibung = String(description || "").replace(/[<>]/g, "").trim().slice(0, 5000);
 
         const streamRes = await youtube.liveStreams.insert({
             part: ["id", "snippet", "cdn", "status"],
@@ -141,6 +144,7 @@ class YoutubeManager {
             requestBody: {
                 snippet: {
                     title: name,
+                    ...(beschreibung ? { description: beschreibung } : {}),
                     scheduledStartTime: new Date().toISOString()
                 },
                 contentDetails: {
